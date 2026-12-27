@@ -69,17 +69,26 @@ if (!$lab) {
     throw new Exception("Lab not found");
 }
 
-$stmt = $pdo->prepare("
-    SELECT capacity
-    FROM lab_bays
-    WHERE bay_id = ? AND lab_id = ?
-    FOR UPDATE
-");
-$stmt->execute([$equipment["bay_id"], $equipment["lab_id"]]);
-$bay = $stmt->fetch(PDO::FETCH_ASSOC);
+$bay = null;
 
-if (!$bay) {
-    throw new Exception("Bay not found in this lab");
+if (!empty($equipment["bay_id"])) {
+    $stmt = $pdo->prepare("
+        SELECT capacity
+        FROM lab_bays
+        WHERE bay_id = ? AND lab_id = ?
+        FOR UPDATE
+    ");
+
+    $stmt->execute([
+        $equipment["bay_id"],
+        $equipment["lab_id"]
+    ]);
+
+    $bay = $stmt->fetch(PDO::FETCH_ASSOC);
+
+    if (!$bay) {
+        throw new Exception("Bay not found in this lab");
+    }
 }
 
     $stmt = $pdo->prepare("
@@ -128,6 +137,7 @@ if (!$bay) {
     }
 
     // Check bay capacity
+    if ($bay) {
 $stmt = $pdo->prepare("
     SELECT COALESCE(SUM(l.quantity), 0)
     FROM loans l
@@ -147,6 +157,7 @@ $bayReserved = (int)$stmt->fetchColumn();
 
 if ($bayReserved + $quantity > (int)$bay["capacity"]) {
     throw new Exception("Bay capacity exceeded");
+}
 }
 
 // Check lab capacity
