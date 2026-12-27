@@ -11,6 +11,8 @@ header("Content-Type: application/json; charset=utf-8");
 header("Cache-Control: no-store");
 
 require_once "db.php";
+require_once "captcha.php";
+require_once "mailer.php";
 
 if ($_SERVER["REQUEST_METHOD"] !== "POST") {
     http_response_code(405);
@@ -37,9 +39,15 @@ if ($full_name === "" || !filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($p
     exit;
 }
 
-if (!in_array($role, ["borrower", "attendant"], true)) {
+if ($role !== "borrower") {
     http_response_code(400);
-    echo json_encode(["error" => "Invalid role"]);
+    echo json_encode(["error" => "Only borrowers can register"]);
+    exit;
+}
+
+if (!verifyCaptcha(trim($data["captcha_token"] ?? ""))) {
+    http_response_code(400);
+    echo json_encode(["error" => "Captcha check failed"]);
     exit;
 }
 
@@ -53,20 +61,46 @@ try {
         exit;
     }
 
-    $hashedPassword = password_hash($password, PASSWORD_DEFAULT);
+    
+$hashedPassword = password_hash($password, PASSWORD_DEFAULT);
 
-    $stmt = $pdo->prepare("
-        INSERT INTO users (full_name, email, password, role, email_verified)
-        VALUES (?, ?, ?, ?, 0)
-    ");
+$code = str_pad(
+    (string)random_int(0, 999999),
+    6,
+    "0",
+    STR_PAD_LEFT
+);
 
-    $stmt->execute([$full_name, $email, $hashedPassword, $role]);
+$stmt = $pdo->prepare("
+    INSERT INTO users
+    (full_name, email, password, role, email_verified,
+     verification_code_hash, verification_expires_at, verification_attempts)
+    VALUES (?, ?, ?, ?, 0, ?, ?, 0)
+");
 
-    echo json_encode([
-        "success" => true,
-        "message" => "Account created. Email verification is still required.",
-        "user_id" => $pdo->lastInsertId()
-    ]);
+$stmt->execute([
+    $full_name,
+    $email,
+    $hashedPassword,
+    $role,
+    hash("sha256", $code),
+    date("Y-m-d H:i:s", time() + 900)
+]);
+
+sendVerificationEmail($email, $full_name, $code);
+
+$response = [
+    "success" => true,
+    "message" => "Account created. Enter the verification code.",
+    "user_id" => $pdo->lastInsertId()
+];
+
+if ((getenv('MAIL_DRIVER') ?: 'dev') === 'dev') {
+    $response["dev_code"] = $code;
+}
+
+echo json_encode($response);
+
 
 } catch (PDOException $e) {
     http_response_code(500);

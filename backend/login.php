@@ -13,6 +13,8 @@ header("Cache-Control: no-store");
 
 require_once "db.php";
 
+require_once "captcha.php";
+
 if ($_SERVER["REQUEST_METHOD"] !== "POST") {
     http_response_code(405);
     echo json_encode(["error" => "POST method required"]);
@@ -27,6 +29,11 @@ $password = $data["password"] ?? "";
 if (!filter_var($email, FILTER_VALIDATE_EMAIL) || $password === "") {
     http_response_code(400);
     echo json_encode(["error" => "Invalid email or password"]);
+    exit;
+}
+if (!verifyCaptcha(trim($data["captcha_token"] ?? ""))) {
+    http_response_code(400);
+    echo json_encode(["error" => "Captcha check failed"]);
     exit;
 }
 

@@ -3,11 +3,18 @@
 
 function requireAuth(PDO $pdo, array $allowedRoles = []): array
 {
-    $headers = function_exists('getallheaders') ? getallheaders() : [];
+    $authorization = $_SERVER['HTTP_AUTHORIZATION']
+    ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION']
+    ?? '';
 
-    $authorization = $headers['Authorization']
-        ?? $headers['authorization']
-        ?? '';
+if ($authorization === '' && function_exists('getallheaders')) {
+    foreach (getallheaders() as $name => $value) {
+        if (strtolower($name) === 'authorization') {
+            $authorization = $value;
+            break;
+        }
+    }
+}
 
     if (!preg_match('/Bearer\s+(.+)/i', $authorization, $matches)) {
         http_response_code(401);

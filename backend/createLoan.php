@@ -22,8 +22,10 @@ $quantity = filter_var($data["quantity"] ?? 1, FILTER_VALIDATE_INT);
 $pickup_time = $data["pickup_time"] ?? "";
 $return_time = $data["return_time"] ?? "";
 
-if (!$equipment_id || !$quantity || $quantity < 1 ||
-    !$pickup_time || !$return_time) {
+if (
+    !$equipment_id || !$quantity || $quantity < 1 ||
+    !$pickup_time || !$return_time
+) {
     http_response_code(400);
     echo json_encode(["error" => "Missing or invalid information"]);
     exit;
@@ -42,7 +44,7 @@ try {
     $pdo->beginTransaction();
 
     $stmt = $pdo->prepare("
-        SELECT total_quantity
+        SELECT total_quantity, lab_id, bay_id
         FROM equipment
         WHERE equipment_id = ?
         FOR UPDATE
@@ -51,8 +53,34 @@ try {
     $equipment = $stmt->fetch(PDO::FETCH_ASSOC);
 
     if (!$equipment) {
-        throw new Exception("Equipment not found");
-    }
+    throw new Exception("Equipment not found");
+}
+
+    $stmt = $pdo->prepare("
+    SELECT capacity
+    FROM labs
+    WHERE lab_id = ?
+    FOR UPDATE
+");
+$stmt->execute([$equipment["lab_id"]]);
+$lab = $stmt->fetch(PDO::FETCH_ASSOC);
+
+if (!$lab) {
+    throw new Exception("Lab not found");
+}
+
+$stmt = $pdo->prepare("
+    SELECT capacity
+    FROM lab_bays
+    WHERE bay_id = ? AND lab_id = ?
+    FOR UPDATE
+");
+$stmt->execute([$equipment["bay_id"], $equipment["lab_id"]]);
+$bay = $stmt->fetch(PDO::FETCH_ASSOC);
+
+if (!$bay) {
+    throw new Exception("Bay not found in this lab");
+}
 
     $stmt = $pdo->prepare("
         SELECT window_id
@@ -99,6 +127,50 @@ try {
         throw new Exception("Not enough equipment available");
     }
 
+    // Check bay capacity
+$stmt = $pdo->prepare("
+    SELECT COALESCE(SUM(l.quantity), 0)
+    FROM loans l
+    INNER JOIN equipment e ON e.equipment_id = l.equipment_id
+    WHERE e.bay_id = ?
+      AND l.status IN ('pending', 'approved', 'checked_out')
+      AND l.pickup_time < ?
+      AND l.return_time > ?
+");
+$stmt->execute([
+    $equipment["bay_id"],
+    $return_time,
+    $pickup_time
+]);
+
+$bayReserved = (int)$stmt->fetchColumn();
+
+if ($bayReserved + $quantity > (int)$bay["capacity"]) {
+    throw new Exception("Bay capacity exceeded");
+}
+
+// Check lab capacity
+$stmt = $pdo->prepare("
+    SELECT COALESCE(SUM(l.quantity), 0)
+    FROM loans l
+    INNER JOIN equipment e ON e.equipment_id = l.equipment_id
+    WHERE e.lab_id = ?
+      AND l.status IN ('pending', 'approved', 'checked_out')
+      AND l.pickup_time < ?
+      AND l.return_time > ?
+");
+$stmt->execute([
+    $equipment["lab_id"],
+    $return_time,
+    $pickup_time
+]);
+
+$labReserved = (int)$stmt->fetchColumn();
+
+if ($labReserved + $quantity > (int)$lab["capacity"]) {
+    throw new Exception("Lab capacity exceeded");
+}
+
     $stmt = $pdo->prepare("
         INSERT INTO loans
         (borrower_id, equipment_id, quantity, pickup_time, return_time, status)
@@ -123,7 +195,6 @@ try {
         "loan_id" => $loan_id,
         "status" => "pending"
     ]);
-
 } catch (Exception $e) {
     if ($pdo->inTransaction()) {
         $pdo->rollBack();

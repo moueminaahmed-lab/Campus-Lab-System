@@ -71,6 +71,42 @@ try {
 
     $update->execute([$new_status, $loan_id]);
 
+    if ($new_status === "approved") {
+
+    $info = $pdo->prepare("
+        SELECT borrower_id, pickup_time, return_time
+        FROM loans
+        WHERE loan_id = ?
+    ");
+
+    $info->execute([$loan_id]);
+    $row = $info->fetch(PDO::FETCH_ASSOC);
+
+    if ($row) {
+        $ins = $pdo->prepare("
+            INSERT INTO notifications
+            (user_id, loan_id, notification_type, scheduled_at)
+            VALUES (?, ?, ?, ?)
+        ");
+
+        // Reminder 1 hour before pickup
+        $ins->execute([
+            $row["borrower_id"],
+            $loan_id,
+            "pickup_reminder",
+            date("Y-m-d H:i:s", strtotime($row["pickup_time"]) - 3600)
+        ]);
+
+        // Reminder 1 hour before return
+        $ins->execute([
+            $row["borrower_id"],
+            $loan_id,
+            "return_reminder",
+            date("Y-m-d H:i:s", strtotime($row["return_time"]) - 3600)
+        ]);
+    }
+}
+
     echo json_encode([
         "success" => true,
         "message" => "Loan status updated",
