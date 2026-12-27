@@ -1,0 +1,54 @@
+
+<?php
+
+function requireAuth(PDO $pdo, array $allowedRoles = []): array
+{
+    $headers = function_exists('getallheaders') ? getallheaders() : [];
+
+    $authorization = $headers['Authorization']
+        ?? $headers['authorization']
+        ?? '';
+
+    if (!preg_match('/Bearer\s+(.+)/i', $authorization, $matches)) {
+        http_response_code(401);
+        echo json_encode(["error" => "Authentication required"]);
+        exit;
+    }
+
+    $token = trim($matches[1]);
+    $tokenHash = hash('sha256', $token);
+
+    $stmt = $pdo->prepare("
+        SELECT user_id, full_name, email, role,
+               email_verified, account_status, session_expires_at
+        FROM users
+        WHERE session_token_hash = ?
+        LIMIT 1
+    ");
+
+    $stmt->execute([$tokenHash]);
+    $user = $stmt->fetch(PDO::FETCH_ASSOC);
+
+    if (
+        !$user ||
+        $user["account_status"] !== "active" ||
+        (int)$user["email_verified"] !== 1 ||
+        empty($user["session_expires_at"]) ||
+        strtotime($user["session_expires_at"]) <= time()
+    ) {
+        http_response_code(401);
+        echo json_encode(["error" => "Invalid or expired session"]);
+        exit;
+    }
+
+    if (
+        !empty($allowedRoles) &&
+        !in_array($user["role"], $allowedRoles, true)
+    ) {
+        http_response_code(403);
+        echo json_encode(["error" => "Access denied"]);
+        exit;
+    }
+
+    return $user;
+}
