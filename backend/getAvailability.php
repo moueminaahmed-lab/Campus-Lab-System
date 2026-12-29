@@ -1,5 +1,8 @@
 
 <?php
+
+require_once "cors.php";
+
 header("Content-Type: application/json; charset=utf-8");
 header("Cache-Control: no-store");
 
@@ -12,7 +15,10 @@ $equipment_id = filter_input(INPUT_GET, "equipment_id", FILTER_VALIDATE_INT);
 
 if (!$equipment_id) {
     http_response_code(400);
-    echo json_encode(["error" => "Valid equipment_id is required"]);
+    echo json_encode([
+        "success" => false,
+        "error" => "Valid equipment_id is required"
+    ]);
     exit;
 }
 
@@ -23,7 +29,7 @@ try {
         WHERE equipment_id = ?
           AND is_active = 1
           AND end_time > NOW()
-        ORDER BY start_time
+        ORDER BY start_time ASC
     ");
 
     $stmt->execute([$equipment_id]);
@@ -36,5 +42,8 @@ try {
 
 } catch (PDOException $e) {
     http_response_code(500);
-    echo json_encode(["error" => "Could not retrieve availability"]);
+    echo json_encode([
+        "success" => false,
+        "error" => "Could not retrieve availability"
+    ]);
 }

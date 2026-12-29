@@ -1,5 +1,8 @@
 
 <?php
+
+require_once "cors.php";
+
 header("Content-Type: application/json; charset=utf-8");
 header("Cache-Control: no-store");
 
@@ -35,5 +38,7 @@ try {
 
 } catch (PDOException $e) {
     http_response_code(500);
-    echo json_encode(["error" => "Could not retrieve equipment"]);
+    echo json_encode([
+        "error" => "Could not retrieve equipment"
+    ]);
 }

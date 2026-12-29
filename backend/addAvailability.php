@@ -1,10 +1,14 @@
+
 <?php
+
+require_once "cors.php";
+
 header("Content-Type: application/json; charset=utf-8");
 header("Cache-Control: no-store");
 
 require_once "db.php";
-
 require_once "auth.php";
+
 $staff = requireAuth($pdo, ["attendant", "admin"]);
 
 if ($_SERVER["REQUEST_METHOD"] !== "POST") {
@@ -15,7 +19,17 @@ if ($_SERVER["REQUEST_METHOD"] !== "POST") {
 
 $data = json_decode(file_get_contents("php://input"), true);
 
-$equipment_id = filter_var($data["equipment_id"] ?? null, FILTER_VALIDATE_INT);
+if (!is_array($data)) {
+    http_response_code(400);
+    echo json_encode(["error" => "Invalid request data"]);
+    exit;
+}
+
+$equipment_id = filter_var(
+    $data["equipment_id"] ?? null,
+    FILTER_VALIDATE_INT
+);
+
 $start_time = $data["start_time"] ?? "";
 $end_time = $data["end_time"] ?? "";
 
@@ -28,7 +42,7 @@ if (!$equipment_id || !$start_time || !$end_time) {
 $start = strtotime($start_time);
 $end = strtotime($end_time);
 
-if (!$start || !$end || $end <= $start) {
+if ($start === false || $end === false || $end <= $start) {
     http_response_code(400);
     echo json_encode(["error" => "End time must be after start time"]);
     exit;
@@ -43,6 +57,7 @@ try {
         WHERE equipment_id = ?
         FOR UPDATE
     ");
+
     $check->execute([$equipment_id]);
 
     if (!$check->fetch()) {
@@ -66,7 +81,9 @@ try {
     ]);
 
     if ($overlap->fetch()) {
-        throw new Exception("Availability window overlaps an existing window");
+        throw new Exception(
+            "Availability window overlaps an existing window"
+        );
     }
 
     $insert = $pdo->prepare("
@@ -97,5 +114,9 @@ try {
     }
 
     http_response_code(400);
-    echo json_encode(["error" => $e->getMessage()]);
+
+    echo json_encode([
+        "success" => false,
+        "error" => $e->getMessage()
+    ]);
 }

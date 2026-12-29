@@ -1,5 +1,7 @@
 
 <?php
+require_once "cors.php";
+
 header("Content-Type: application/json; charset=utf-8");
 header("Cache-Control: no-store");
 
@@ -26,6 +28,13 @@ if (!$user_id) {
     exit;
 }
 
+// Prevent the admin from modifying their own account.
+if ((int)$admin["user_id"] === (int)$user_id) {
+    http_response_code(403);
+    echo json_encode(["error" => "You cannot modify your own account"]);
+    exit;
+}
+
 if ($status !== null && !in_array($status, ["active", "inactive"], true)) {
     http_response_code(400);
     echo json_encode(["error" => "Invalid account status"]);
@@ -46,7 +55,8 @@ if ($status === null && $role === null) {
 
 try {
     $check = $pdo->prepare("
-        SELECT user_id FROM users
+        SELECT user_id
+        FROM users
         WHERE user_id = ? AND role != 'admin'
     ");
     $check->execute([$user_id]);
